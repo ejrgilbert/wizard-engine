@@ -52,29 +52,29 @@ class WhammMonitor(named_modules: Array<NamedModule>) extends Monitor {
 				Null => ; // do nothing
 				AllOpcodes => {
 					for (op in Opcode) {
-						if (op != Opcode.INVALID) addOpcodePattern(op, params, results, func, pred);
+						if (op != Opcode.INVALID) addOpcodePattern(op, params, results, func, pred, Mode.FireAt);
 					}
 					haveProbes = true;
 				}
 				FuncEntry => {
-					funcEntries = List.new(WhammRule(params, results, func, pred), funcEntries);
+					funcEntries = List.new(WhammRule(params, results, func, pred, Mode.FireAt), funcEntries);
 					haveProbes = true;
 				}
 				FuncExit => {
-					funcExits = List.new(WhammRule(params, results, func, pred), funcExits);
-					addOpcodePattern(Opcode.RETURN, params, results, func, pred);
+					funcExits = List.new(WhammRule(params, results, func, pred, Mode.FireAt), funcExits);
+					addOpcodePattern(Opcode.RETURN, params, results, func, pred, Mode.FireAt);
 					haveProbes = true;
 				}
 				BlockStart => {
-					blockStarts = List.new(WhammRule(params, results, func, pred), blockStarts);
+					blockStarts = List.new(WhammRule(params, results, func, pred, Mode.FireAt), blockStarts);
 					haveProbes = true;
 				}
 				BlockEnd => {
-					blockEnds = List.new(WhammRule(params, results, func, pred), blockEnds);
+					blockEnds = List.new(WhammRule(params, results, func, pred, Mode.FireAt), blockEnds);
 					haveProbes = true;
 				}
-				Opcode(op) => {
-					addOpcodePattern(op, params, results, func, pred);
+				Opcode(op, mode) => {
+					addOpcodePattern(op, params, results, func, pred, mode);
 					haveProbes = true;
 				}
 			}
@@ -89,9 +89,9 @@ class WhammMonitor(named_modules: Array<NamedModule>) extends Monitor {
 		blockStarts = Lists.reverse(blockStarts);
 		blockEnds = Lists.reverse(blockEnds);
 	}
-	private def addOpcodePattern(op: Opcode, params: Array<WhammParam>, results: Array<WhammResult>, func: FuncDecl, pred: WhammPredicate) {
+	private def addOpcodePattern(op: Opcode, params: Array<WhammParam>, results: Array<WhammResult>, func: FuncDecl, pred: WhammPredicate, mode: Mode) {
 		if (opcodePatterns == null) opcodePatterns = Array.new(Opcode.count);
-		opcodePatterns[op.tag] = List.new((op, WhammRule(params, results, func, pred)), opcodePatterns[op.tag]); // XXX: probes added in reverse order
+		opcodePatterns[op.tag] = List.new((op, WhammRule(params, results, func, pred, mode)), opcodePatterns[op.tag]); // XXX: probes added in reverse order
 	}
 	// monitors called on parsed modules
 	def onParse(module: Module, err: ErrorGen) {
@@ -293,10 +293,19 @@ private class WhammInstrumenter(wm: WhammMonitor, wi: WhammInstance, err: ErrorG
 			return;
 		}
 		// Arguments bound successfully. Create and insert a probe.
-		var probe = WhammProbe.new(wf, args, results);
+		var probe: WhammProbe;
+		match (rule.mode) {
+			Taken => {
+				probe = TakenWhammProbe.new(wf, args, results);
+				Instrumentation.insertTakenProbe(cv.module, func.func_index, pc, probe);
+			}
+			FireAt => {
+				probe = WhammProbe.new(wf, args, results);
+				Instrumentation.insertLocalProbe(cv.module, func.func_index, pc, probe);
+			}
+		}
 		// Remember probes with frame vars so we can shift their slots after validation
 		if (results.length > 0 || hasFrameVar(args)) frameVarProbes.put(probe);
-		Instrumentation.insertLocalProbe(cv.module, func.func_index, pc, probe);
 		if (binder.probe_id >= 0) binder.wi.app.dyn_probes.set(binder.probe_id, (func.func_index, pc, probe));
 	}
 	def matchBlockStartAndEnd(pc: int, op: Opcode) {

@@ -254,6 +254,8 @@ class V3Interpreter extends WasmStack {
 					if (target != null) return target;
 					continue;
 				}
+				// Capture operands for any 'taken' probes
+				if (frame.func.decl.taken_probed) Instrumentation.captureTaken(DynamicLoc(func, pc, TargetFrame(frame)));
 				opcode = codeptr.read_orig_opcode(frame.func.decl.orig_bytecode[pc]);
 			} else {
 				opcode = codeptr.read_opcode();
@@ -336,6 +338,7 @@ class V3Interpreter extends WasmStack {
 				if (cond == 0) {
 					codeptr.at(doGoto(pc));
 				} else {
+					target = fireTaken(pc); // then-branch is the taken edge
 					codeptr.skip_block_type();
 					doFallthru();
 				}
@@ -375,14 +378,18 @@ class V3Interpreter extends WasmStack {
 				if (codeptr.available() == 0) doReturn(frame.fp, frame.func.sig);
 			}
 			BR => {
+				target = fireTaken(pc); // always taken
 				codeptr.at(doGoto(pc));
 			}
 			BR_IF => {
 				var cond = popi();
-				doBranch(pc, cond != 0);
+				var taken = cond != 0;
+				if (taken) target = fireTaken(pc);
+				doBranch(pc, taken);
 			}
 			BR_TABLE => {
 				var key = popu();
+				target = fireTaken(pc); // always taken
 				codeptr.at(doSwitch(pc, key));
 			}
 			RETURN => {
@@ -779,6 +786,7 @@ class V3Interpreter extends WasmStack {
 			BR_ON_NULL => {
 				var v = pop();
 				if (Values.isNull(v)) { // XXX: use doBranch
+					target = fireTaken(pc);
 					codeptr.at(doGoto(pc));
 				} else {
 					codeptr.skip_label();
@@ -795,6 +803,7 @@ class V3Interpreter extends WasmStack {
 				var v = pop();
 				if (!Values.isNull(v)) {
 					push(v);
+					target = fireTaken(pc);
 					codeptr.at(doGoto(pc));
 				} else {
 					codeptr.skip_label();
@@ -926,16 +935,20 @@ class V3Interpreter extends WasmStack {
 				var val = pop();
 				var result = Runtime.cast(frame.func.instance, imm.null2(), imm.ht2, val);
 				push(val);
-				if (result) codeptr.at(doGoto(pc));
-				else doFallthru();
+				if (result) {
+					target = fireTaken(pc);
+					codeptr.at(doGoto(pc));
+				} else doFallthru();
 			}
 			BR_ON_CAST_FAIL => {
 				var imm = codeptr.read_BrOnCastImm();
 				var val = pop();
 				var result = Runtime.cast(frame.func.instance, imm.null2(), imm.ht2, val);
 				push(val);
-				if (!result) codeptr.at(doGoto(pc));
-				else doFallthru();
+				if (!result) {
+					target = fireTaken(pc);
+					codeptr.at(doGoto(pc));
+				} else doFallthru();
 			}
 			ANY_CONVERT_EXTERN, EXTERN_CONVERT_ANY => {
 				// nop
@@ -1628,6 +1641,11 @@ class V3Interpreter extends WasmStack {
 	}
 	def doFallthru() {
 		frame.stp += 4;
+	}
+	def fireTaken(pc: int) -> V3Interpreter {
+		if (!frame.func.decl.taken_probed) return null;
+		var t = Instrumentation.fireTakenProbes(DynamicLoc(frame.func, pc, TargetFrame(frame)));
+		return if(t != null, doThrow(t));
 	}
 	def doBranch(pc: int, cond: bool) -> bool {
 		if (cond) {

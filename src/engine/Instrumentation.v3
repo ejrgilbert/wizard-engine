@@ -28,71 +28,84 @@ component Instrumentation {
 	// Insert a probe a specific offset in a specific function.
 	def insertLocalProbe(module: Module, func_id: int, offset: int, p: Probe) {
 		if (FeatureDisable.emptyProbes) p = EMPTY_PROBE;
-		if (module.probes == null) module.probes = Array.new(module.functions.length);
-		if (func_id >= module.probes.length) module.probes = Arrays.grow(module.probes, func_id + 1);
-		var map = module.probes[func_id];
 		var func = module.functions[func_id];
 		if (func.orig_bytecode == null) return;
-		if (map == null) map = module.probes[func_id] = Array.new(func.orig_bytecode.length);
-		var probe = map[offset];
-		match (probe) {
-			l: ProbeList => {
-				l.add(p);
-				func.activateProbingAt(offset, InternalOpcode.PROBE.code);
-				Execute.tiering.onFuncProbeInsertN(module, func, offset, p);
-			}
-			null => {
-				map[offset] = p;
+		var t = addToProbeMap(module.probes, module, func, offset, p);
+		module.probes = t.0;
+		match (t.1) { // react to the previous slot contents
+			null => { // first probe here: pick the specialized dispatch byte for {p}
 				var code = InternalOpcode.PROBE.code;
 				if (FastIntTuning.enableWhammProbeTrampoline && WhammProbe.?(p)) code = InternalOpcode.WHAMM_PROBE.code;
 				if (FastIntTuning.enableBreakpoints && ExternalDebuggerBreakpointProbe.?(p)) code = InternalOpcode.BREAK_PROBE.code;
 				func.activateProbingAt(offset, code);
 				Execute.tiering.onFuncProbeInsert1(module, func, offset, p);
 			}
-			_ => {
-				var list = ProbeList.new();
-				list.add(probe);
-				list.add(p);
-				map[offset] = list;
+			l: ProbeList => { // already a list
+				func.activateProbingAt(offset, InternalOpcode.PROBE.code);
+				Execute.tiering.onFuncProbeInsertN(module, func, offset, p);
+			}
+			_ => { // promoted a single probe to a list
 				func.activateProbingAt(offset, InternalOpcode.PROBE.code);
 				Execute.tiering.onFuncProbeInsert1(module, func, offset, p);
 			}
 		}
 	}
-	// Insert a probe a specific offset in a specific function.
+	// Insert a taken/edge probe at a specific offset in a specific function.
+	def insertTakenProbe(module: Module, func_id: int, offset: int, p: Probe) {
+		if (FeatureDisable.emptyProbes) p = EMPTY_PROBE;
+		var func = module.functions[func_id];
+		if (func.orig_bytecode == null) return;
+		module.taken_probes = addToProbeMap(module.taken_probes, module, func, offset, p).0;
+		func.taken_probed = true;
+		var bc = func.cur_bytecode[offset];
+		if (bc != InternalOpcode.PROBE.code && bc != InternalOpcode.WHAMM_PROBE.code && bc != InternalOpcode.BREAK_PROBE.code) {
+			func.activateProbingAt(offset, InternalOpcode.PROBE.code);
+		}
+	}
+	// Insert `p` at (func, offset) in the function's probe `map`.
+	private def addToProbeMap(map: Array<Array<Probe>>, module: Module, func: FuncDecl, offset: int, p: Probe) -> (Array<Array<Probe>>, Probe) {
+		var func_id = func.func_index;
+		if (map == null) map = Array.new(module.functions.length);
+		if (func_id >= map.length) map = Arrays.grow(map, func_id + 1);
+		var slots = map[func_id];
+		if (slots == null) slots = map[func_id] = Array.new(func.orig_bytecode.length);
+		var prev = slots[offset];
+		slots[offset] = ProbeSlot.add(prev, p);
+		return (map, prev);
+	}
+	// Capture the state requested by any taken probes using stack state at this location.
+	def captureTaken(loc: DynamicLoc) {
+		match (probeAt(loc.func.instance.module.taken_probes, loc.func.decl.func_index, loc.pc)) {
+			null => ;
+			wp: TakenWhammProbe => if (wp.usesOperands) wp.capture(loc);
+			l: ProbeList => l.forEach(captureOne(_, loc));
+			_ => ;
+		}
+	}
+	private def captureOne(p: Probe, loc: DynamicLoc) {
+		if (TakenWhammProbe.?(p)) {
+			var wp = TakenWhammProbe.!(p);
+			if (wp.usesOperands) wp.capture(loc);
+		}
+	}
+	// Remove a probe at a specific offset in a specific function.
 	def removeLocalProbe(module: Module, func_id: int, offset: int, p: Probe) {
-		if (module.probes == null) return;
-		if (func_id >= module.probes.length) return;
+		if (module.probes == null || func_id >= module.probes.length) return;
 		var map = module.probes[func_id];
 		if (map == null) return;
-		var probe = map[offset];
-		match (probe) {
-			null => return;
-			l: ProbeList => {
-				l.remove(p);
-				if (l.elem == null) {
-					map[offset] = null;
-					var func = module.functions[func_id];
-					func.deactivateProbingAt(offset);
-					Execute.tiering.onFuncProbeRemove(module, func, offset);
-				}
-			}
-			_ => if (probe == p) {
-				map[offset] = null;
-				var func = module.functions[func_id];
-				func.deactivateProbingAt(offset);
-				Execute.tiering.onFuncProbeRemove(module, func, offset);
-			}
+		var prev = map[offset];
+		var now = ProbeSlot.remove(prev, p);
+		if (now == prev) return; // unchanged: empty, absent, or a still-non-empty list
+		map[offset] = now;
+		if (now == null) { // slot became empty: stop probing at this offset
+			var func = module.functions[func_id];
+			func.deactivateProbingAt(offset);
+			Execute.tiering.onFuncProbeRemove(module, func, offset);
 		}
 	}
 	// Get the probe, if any, at the given {offset}.
 	def getLocalProbe(module: Module, func_id: int, offset: int) -> Probe {
-		var probes = module.probes;
-		if (probes == null) return null;
-		if (func_id >= probes.length) return null;
-		var map = probes[func_id];
-		if (map == null) return null;
-		return map[offset];
+		return probeAt(module.probes, func_id, offset);
 	}
 	// Called by the engine to fire probes on the global interpreter loop.
 	def fireGlobalProbes(dynamicLoc: DynamicLoc) -> Throwable {
@@ -103,16 +116,18 @@ component Instrumentation {
 	// Called by the engine to fire probes on a specific dynamic location (instruction).
 	def fireLocalProbes(dynamicLoc: DynamicLoc) -> Throwable {
 		var func = dynamicLoc.func;
-		var pc = dynamicLoc.pc;
-		var probes = func.instance.module.probes;
-		if (probes == null) return null;
-		var map = probes[func.decl.func_index];
-		if (map == null) return null;
-		var probe = map[pc];
+		var probe = probeAt(func.instance.module.probes, func.decl.func_index, dynamicLoc.pc);
 		if (probe == null) return null;
 		Metrics.probe_fires.val++;
-		var a = probe.fire(dynamicLoc);
-		return handle(a);
+		return handle(probe.fire(dynamicLoc));
+	}
+	// Called by the engine to fire the 'taken' probes on a specific dynamic location (instruction).
+	def fireTakenProbes(loc: DynamicLoc) -> Throwable {
+		var func = loc.func;
+		var probe = probeAt(func.instance.module.taken_probes, func.decl.func_index, loc.pc);
+		if (probe == null) return null;
+		Metrics.probe_fires.val++;
+		return handle(probe.fire(loc));
 	}
 	private def handle(a: ProbeAction) -> Throwable {
 		match (a) {
@@ -123,6 +138,11 @@ component Instrumentation {
 				return Trap.new(reason, null, null);
 			}
 		}
+	}
+	private def probeAt(map: Array<Array<Probe>>, func_id: int, pc: int) -> Probe {
+		if (map == null || func_id >= map.length) return null;
+		var slots = map[func_id];
+		return if(slots != null, slots[pc]);
 	}
 }
 def EMPTY_PROBE = Probe.new();

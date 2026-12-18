@@ -13,7 +13,7 @@ type WhammEvent {
 	case FuncExit;
 	case BlockStart;
 	case BlockEnd;
-	case Opcode(op: Opcode);
+	case Opcode(op: Opcode, mode: Mode);
 
 	def render(buf: StringBuilder) -> StringBuilder {
 		match (this) {
@@ -23,12 +23,28 @@ type WhammEvent {
 			FuncExit => return buf.puts("func:exit");
 			BlockStart => return buf.puts("block:start");
 			BlockEnd => return buf.puts("block:end");
-			Opcode(op) => return buf.puts("opcode:").puts(op.mnemonic);
+			Opcode(op, mode) => {
+				buf.puts("opcode:")
+					.puts(op.mnemonic);
+				return mode.render(buf);
+			}
 		}
 	}
 }
 
-type WhammRule(params: Array<WhammParam>, results: Array<WhammResult>, func: FuncDecl, pred: WhammPredicate) #unboxed;
+type Mode {
+	case FireAt;
+	case Taken;
+
+	def render(buf: StringBuilder) -> StringBuilder {
+		match (this) {
+			FireAt => return buf;
+			Taken => return buf.puts(":taken");
+		}
+	}
+}
+
+type WhammRule(params: Array<WhammParam>, results: Array<WhammResult>, func: FuncDecl, pred: WhammPredicate, mode: Mode) #unboxed;
 
 // Represents a declared parameter to a Whamm probe call.
 type WhammParam {
@@ -148,8 +164,17 @@ component Whamm {
 			} else if (r.optN("opcode:") >= 0) {
 				var op = Opcodes.parseName(r.data[r.pos ...]);
 				if (op != Opcode.INVALID) {
-					event = WhammEvent.Opcode(op);
 					r.advance(op.mnemonic.length);
+					// optional ":taken"
+					var taken = r.optN(":taken") >= 0;
+					if (taken) {
+						if (!isTakenEdgeOpcode(op)) {
+							r.fail(Strings.format1("':taken' is only valid for branching opcodes, not '%s'", op.mnemonic));
+						}
+						event = WhammEvent.Opcode(op, Mode.Taken);
+					} else {
+						event = WhammEvent.Opcode(op, Mode.FireAt);
+					}
 					r.skipWhitespace();
 				}
 			} else if (r.optN("func:entry") >= 0) {
@@ -240,6 +265,10 @@ class WhammProbe(func: Function, sig: Array<WhammArg>, results: Array<WhammArg>)
 	private def args = if(sig.length == 0, Values.NONE, Array<Value>.new(sig.length));
 
 	def fire(loc: DynamicLoc) -> ProbeAction {
+		capture(loc);
+		return invoke(loc);
+	}
+	def capture(loc: DynamicLoc) {
 		for (i < sig.length) {
 			var v: Value;
 			match (sig[i]) {
@@ -252,6 +281,8 @@ class WhammProbe(func: Function, sig: Array<WhammArg>, results: Array<WhammArg>)
 			}
 			args[i] = v;
 		}
+	}
+	def invoke(loc: DynamicLoc) -> ProbeAction {
 		match (Execute.call(func, args)) {
 			Value(vals) => {
 				// Handle the probe's return values
@@ -304,6 +335,30 @@ class WhammProbe(func: Function, sig: Array<WhammArg>, results: Array<WhammArg>)
 	}
 }
 
+class TakenWhammProbe extends WhammProbe {
+	// Whether any argument reads a stack operand
+	var usesOperands: bool;
+
+	new(func: Function, sig: Array<WhammArg>, results: Array<WhammArg>)
+		super(func, sig, results) { usesOperands = checkUsesOperands(sig); }
+
+	def fire(loc: DynamicLoc) -> ProbeAction {
+		if (!usesOperands) capture(loc); // operand args were already captured at the branch pc
+		return invoke(loc);
+	}
+}
+
+def isTakenEdgeOpcode(op: Opcode) -> bool {
+	match (op) {
+		BR, BR_IF, BR_TABLE, IF,
+		BR_ON_NULL, BR_ON_NON_NULL, BR_ON_CAST, BR_ON_CAST_FAIL => return true;
+		_ => return false;
+	}
+}
+def checkUsesOperands(sig: Array<WhammArg>) -> bool {
+	for (a in sig) if (WhammArg.Operand.?(a)) return true;
+	return false;
+}
 def parseParam0(r: TextReader, frame_vars: HashMap<string, WhammParam>) -> WhammParam {
 	var i = r.star_rel(0, isAlphaOrUnderscore);
 	var id = r.data[r.pos ... i];

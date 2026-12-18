@@ -20,6 +20,7 @@ class Module(filename: string) {
 	def custom_sections = Vector<CustomSection>.new();
 	def environments = Vector<EnvironDecl>.new();
 	var probes: Array<Array<Probe>>;
+	var taken_probes: Array<Array<Probe>>;	// taken-edge probes, fired from branch handlers
 	var dyn_probes: Vector<(int, int, Probe)>;
 	var outline: ModuleOutline;
 
@@ -172,6 +173,7 @@ class FuncDecl(sig_index: int) extends Decl {
 	var func_index = -1;
 	var reffed: bool;
 	var entry_probed: bool;
+	var taken_probed: bool;		// has one or more taken-edge probes
 	var num_locals: u16;
 	def var cur_bytecode: Array<byte>;		// current (potentially instrumented) bytecode
 	def var orig_bytecode: Array<byte>;		// unmodified original bytecode
@@ -194,6 +196,7 @@ class FuncDecl(sig_index: int) extends Decl {
 		target_code = tc; // reset target code as well
 		sidetable = Sidetables.NO_SIDETABLE;
 		cbd_sidetable = null;
+		taken_probed = false;
 	}
 	def activateProbingAt(pc: int, probe_byte: byte) {
 		if (pc == 0) return void(entry_probed = true); // special case for function entry

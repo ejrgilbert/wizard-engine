@@ -85,6 +85,37 @@ class ProbeList extends Probe {
 		last = elem = null; // TODO: defer clearing too?
 		if (onDisable != null) onDisable();
 	}
+	// Apply {f} to each probe in this list (no reentrancy handling).
+	def forEach(f: Probe -> void) {
+		for (e = elem; e != null; e = e.next) f(e.probe);
+	}
+}
+
+component ProbeSlot {
+	// Add {p} to {slot}, returning the new slot value.
+	def add(slot: Probe, p: Probe) -> Probe {
+		match (slot) {
+			null => return p;
+			l: ProbeList => { l.add(p); return l; }
+			_ => {
+				var l = ProbeList.new();
+				l.add(slot);
+				l.add(p);
+				return l;
+			}
+		}
+	}
+	// Remove {p} from {slot}, returning the new slot value (null once the slot is empty).
+	def remove(slot: Probe, p: Probe) -> Probe {
+		match (slot) {
+			null => return null;
+			l: ProbeList => {
+				l.remove(p);
+				return if(l.elem != null, l);
+			}
+			_ => return if(slot != p, slot);
+		}
+	}
 }
 // Used internally for singly-linked list management.
 private class ProbeElem(probe: Probe) {
