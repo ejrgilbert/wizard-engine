@@ -222,16 +222,16 @@ def test_fail3(t: WhammTester) {
 def test_opcode0(t: WhammTester) {
 	var none = Whamm.NO_PARAMS;
 
-	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.NOP), none), "wasm:opcode:nop");
-	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.UNREACHABLE), none), "wasm:opcode:unreachable");
-	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.END), none), "wasm:opcode:end");
+	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.NOP, Mode.FireAt), none), "wasm:opcode:nop");
+	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.UNREACHABLE, Mode.FireAt), none), "wasm:opcode:unreachable");
+	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.END, Mode.FireAt), none), "wasm:opcode:end");
 }
 
 def test_opcode1(t: WhammTester) {
 	var none = Whamm.NO_PARAMS;
-	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.NOP), none), "wasm:opcode:nop()");
-	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.IF), none), "wasm:opcode:if()");
-	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.CALL), none), "wasm:opcode:call()");
+	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.NOP, Mode.FireAt), none), "wasm:opcode:nop()");
+	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.IF, Mode.FireAt), none), "wasm:opcode:if()");
+	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.CALL, Mode.FireAt), none), "wasm:opcode:call()");
 }
 
 def test_opcodes_all(t: WhammTester) {
@@ -243,16 +243,16 @@ def test_opcodes_all(t: WhammTester) {
 		buf.reset();
 		buf.puts("wasm:opcode:");
 		buf.puts(op.mnemonic);
-		t.assert_evt_pattern((WhammEvent.Opcode(op), none), buf.toString());
+		t.assert_evt_pattern((WhammEvent.Opcode(op, Mode.FireAt), none), buf.toString());
 	}
 }
 
 def test_opcode_arg0(t: WhammTester) {
-	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.NOP), [FUNC]), "wasm:opcode:nop(fid)");
-	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.BR), [PC]), "wasm:opcode:br(pc)");
-	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.ELSE), [FRAME]), "wasm:opcode:else(frame)");
-	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.END), [LOCAL(0), LOCAL(1)]), "wasm:opcode:end(local0, local1)");
-	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.RETURN), [ARG(0)]), "wasm:opcode:return(arg0)");
+	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.NOP, Mode.FireAt), [FUNC]), "wasm:opcode:nop(fid)");
+	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.BR, Mode.FireAt), [PC]), "wasm:opcode:br(pc)");
+	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.ELSE, Mode.FireAt), [FRAME]), "wasm:opcode:else(frame)");
+	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.END, Mode.FireAt), [LOCAL(0), LOCAL(1)]), "wasm:opcode:end(local0, local1)");
+	t.assert_evt_pattern((WhammEvent.Opcode(Opcode.RETURN, Mode.FireAt), [ARG(0)]), "wasm:opcode:return(arg0)");
 }
 
 def test_func_entry(t: WhammTester) {
