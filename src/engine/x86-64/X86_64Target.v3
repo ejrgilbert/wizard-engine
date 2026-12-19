@@ -46,11 +46,12 @@ component Target {
 	}
 
 	def getTestTiers() -> List<(string, ExecutionStrategy)> {
-		var spc_mode = ("jit:", X86_64SpcAotStrategy.new(true));
-		var int_mode = ("int:", X86_64InterpreterOnlyStrategy.new());
-		var dyn_mode = ("dyn:", X86_64DynamicStrategy.new());
-		var lazy_mode = ("lazy:", X86_64SpcLazyStrategy.new());
-		return List<(string, ExecutionStrategy)>.new(int_mode, Lists.cons3(spc_mode, dyn_mode, lazy_mode));
+		var jit_mode: (string, ExecutionStrategy) = ("jit:", X86_64SpcAotStrategy.new(true));
+		var spc_mode: (string, ExecutionStrategy) = ("spc:", X86_64SpcAotStrategy.new(false));
+		var int_mode: (string, ExecutionStrategy) = ("int:", X86_64InterpreterOnlyStrategy.new());
+		var dyn_mode: (string, ExecutionStrategy) = ("dyn:", X86_64DynamicStrategy.new());
+		var lazy_mode: (string, ExecutionStrategy) = ("lazy:", X86_64SpcLazyStrategy.new());
+		return List.new(int_mode, List.new(jit_mode, Lists.cons3(spc_mode, dyn_mode, lazy_mode)));
 	}
 
 	def setTargetCode(f: FuncDecl, addr: Pointer, end: Pointer) {
