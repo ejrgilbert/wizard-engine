@@ -448,8 +448,13 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 				masm.emit_debugger_breakpoint();
 				return;
 			}
-			x: WhammProbe => if (SpcTuning.intrinsifyWhammProbe && WasmFunction.?(x.func)) {
+			x: WhammProbe => if (SpcTuning.intrinsifyWhammProbe && isIntrinsifiableWhamm(x)) {
 				emitWhammProbe(x);
+				return;
+			}
+			// Intrinsify the list if it's intrinsifiable Whamm Probes.
+			x: ProbeList => if (SpcTuning.intrinsifyWhammProbe && x.allMatch(isIntrinsifiableWhamm)) {
+				x.apply(fun p => emitProbe0(pc, p));
 				return;
 			}
 			x: TracePointProbe => {
@@ -475,7 +480,9 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		emit_reload_regs();
 		if (!spillMode.free_regs) state.emitRestoreAll(resolver);
 	}
-
+	private def isIntrinsifiableWhamm(p: Probe) -> bool {
+		return WhammProbe.?(p) && WasmFunction.?(WhammProbe.!(p).func);
+	}
 	// saves the overhead of using a runtime call by directly invoking the wasm function associated with the whamm probe
 	def emitWhammProbe(probe: WhammProbe) {
 		if (Trace.compiler) Trace.OUT.puts("emitting whamm probe\n");

@@ -85,6 +85,16 @@ class ProbeList extends Probe {
 		last = elem = null; // TODO: defer clearing too?
 		if (onDisable != null) onDisable();
 	}
+	// Returns {true} if the list is non-empty and every probe satisfies {f}.
+	def allMatch(f: Probe -> bool) -> bool {
+		if (elem == null) return false;
+		for (e = elem; e != null; e = e.next) if (!f(e.probe)) return false;
+		return true;
+	}
+	// Applies {f} to each probe in fire order.
+	def apply(f: Probe -> void) {
+		for (e = elem; e != null; e = e.next) f(e.probe);
+	}
 }
 // Used internally for singly-linked list management.
 private class ProbeElem(probe: Probe) {
