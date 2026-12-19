@@ -65,6 +65,7 @@ component X86_64Runtime {
 	def runtime_PROBE_instr(stack: NativeStack, func: WasmFunction, pc: int) -> Throwable {
 		var frame = TargetFrame(stack.rsp + Pointer.SIZE);
 		var ret = Instrumentation.fireLocalProbes(DynamicLoc(func, pc, frame));
+		Trace.OUT.puts("DIAG runtime_PROBE_instr returning to compiled code").ln().flush();
 		if (ret != null) return ThrowResult.Unhandled.!(stack.throw(ret)).thrown;
 		return ret;
 	}

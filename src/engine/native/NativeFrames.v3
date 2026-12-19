@@ -329,12 +329,21 @@ class NativeFrameAccessor(stack: NativeStack, var handle: NativeFrameHandle, dec
 			Strings.format2("frame index %d out-of-bounds (%d)", u32.view(i), num));
 	}
 	private def deoptToInterpreter() {
-		var wf = func(), func = wf.decl;
+		Trace.OUT.puts("DIAG deopt D1 func()").ln().flush();
+		var wf = func();
+		Trace.OUT.put1("DIAG deopt D2 wf=0x%x wf.decl", (Pointer.atObject(wf) - Pointer.NULL)).ln().flush();
+		var fdecl = wf.decl;
+		Trace.OUT.put1("DIAG deopt D3 fidx=%d pc()", fdecl.func_index).ln().flush();
 		var pc = this.pc();
-		var map = SidetableMap.new(func); // TODO: cache in FuncDecl?
+		Trace.OUT.put2("DIAG deopt D4 pc=%d sidetable.entries.len=%d SidetableMap.new", pc, if(fdecl.sidetable.entries != null, fdecl.sidetable.entries.length, -1)).ln().flush();
+		var map = SidetableMap.new(fdecl); // TODO: cache in FuncDecl?
+		Trace.OUT.puts("DIAG deopt D5 map[pc]").ln().flush();
 		var stp = map[pc];
-		handle.writeInterpreterState(func, pc, stp);
+		Trace.OUT.put1("DIAG deopt D6 stp=%d writeInterpreterState", stp).ln().flush();
+		handle.writeInterpreterState(fdecl, pc, stp);
+		Trace.OUT.puts("DIAG deopt D7 redirect").ln().flush();
 		handle.redirectToInterpreter();
+		Trace.OUT.puts("DIAG deopt D8 done").ln().flush();
 		handle = NativeFrameHandle.Interpreter(handle.sfp());
 	}
 }
@@ -356,5 +365,6 @@ private class NativeFrameWriter extends FrameWriter {
 		accessor.checkFrameVarBounds(i);
 		accessor.stack.overwriteValue(accessor.handle.vfp(), i + accessor.decl.num_locals, v);
 		if (accessor.isSpc()) accessor.deoptToInterpreter();
+		Trace.OUT.puts("DIAG setFrameVar returned").ln().flush();
 	}
 }
