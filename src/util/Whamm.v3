@@ -271,7 +271,6 @@ class WhammProbe(func: Function, sig: Array<WhammArg>, results: Array<WhammArg>)
 			}
 			_ => ;
 		}
-		Trace.OUT.puts("DIAG WhammProbe.fire returning").ln().flush();
 		return ProbeAction.Continue;
 	}
 
